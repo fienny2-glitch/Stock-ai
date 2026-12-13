@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stock AI">
+<meta name="theme-color" content="#070b14">
+<title>Stock AI</title>
+<style>
+:root{--bg:#070b14;--card:#0f1626;--line:#1c2740;--tx:#e8eefc;--mu:#7d8bab;--g:#19e38b;--r:#ff4d5e;--y:#ffc933}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+main{padding:calc(env(safe-area-inset-top) + 14px) 14px 110px;max-width:640px;margin:auto}
+h1{font-size:26px;margin:4px 0 2px;letter-spacing:-.5px}h2{font-size:15px;color:var(--mu);font-weight:600;margin:18px 0 8px}
+.sub{color:var(--mu);font-size:14px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}.row b{font-size:16px}.mu{color:var(--mu);font-size:13px}
+.up{color:var(--g)}.dn{color:var(--r)}
+select,input{width:100%;background:#0a1020;color:var(--tx);border:1px solid var(--line);border-radius:14px;padding:13px;font-size:16px}
+.tfs{display:flex;gap:8px;margin:10px 0}.tfs button{flex:1;padding:11px 0;border-radius:12px;border:1px solid var(--line);background:#0a1020;color:var(--mu);font-size:15px;font-weight:600}
+.tfs button.on{border-color:var(--g);color:var(--g);background:#0c2a22}
+.btn{width:100%;padding:16px;border:0;border-radius:16px;font-size:17px;font-weight:700;margin-top:10px;color:#04130c;background:var(--g)}
+.btn.r{background:var(--r);color:#2a0409}.btn.o{background:#0a1020;color:var(--tx);border:1px solid var(--line)}
+.btns{display:flex;gap:10px}
+canvas{width:100%;height:280px;display:block;border-radius:14px;background:#0a1020}
+.sig{text-align:center;padding:26px 14px;border-radius:22px;border:2px solid;margin-bottom:12px;animation:pop .35s ease-out}
+@keyframes pop{from{transform:scale(.96);opacity:.4}to{transform:none;opacity:1}}
+.sig b{display:block;font-size:56px;letter-spacing:2px;line-height:1.05}.sig span{font-size:17px}
+.BUY{color:var(--g);border-color:var(--g);background:#0b2219}.SELL{color:var(--r);border-color:var(--r);background:#2a0e14}.WAIT{color:var(--y);border-color:var(--y);background:#2a220a}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .card{margin:0;padding:12px}.grid b{font-size:18px;display:block}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0a1020ee;backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:6px 4px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;background:none;border:0;color:var(--mu);font-size:12px;padding:12px 0;font-weight:600;border-top:2px solid transparent}
+nav button.on{color:var(--g);border-top-color:var(--g)}
+.err{color:var(--r);padding:12px;border:1px solid var(--r);border-radius:14px;background:#2a0e14;font-size:14px}
+.warn{font-size:12px;color:var(--mu);text-align:center;margin-top:14px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--g);margin-right:6px}
+@media (prefers-reduced-motion:reduce){.sig{animation:none}}
+</style></head><body>
+<main id="v"></main>
+<nav id="nav"></nav>
+<script>
+const SYMS=[
+{id:'BTC/USDT',n:'Bitcoin',src:'b',b:'BTCUSDT'},{id:'ETH/USDT',n:'Ethereum',src:'b',b:'ETHUSDT'},{id:'SOL/USDT',n:'Solana',src:'b',b:'SOLUSDT'},
+{id:'XAU/USD',n:'Gold',src:'t'},{id:'XAG/USD',n:'Silber',src:'t'},{id:'EUR/USD',n:'Euro/Dollar',src:'t'},{id:'USD/JPY',n:'Dollar/Yen',src:'t'},
+{id:'AAPL',n:'Apple',src:'t'},{id:'MSFT',n:'Microsoft',src:'t'},{id:'NVDA',n:'Nvidia',src:'t'},{id:'TSLA',n:'Tesla',src:'t'}];
+const TF={'1m':['1m','1min'],'5m':['5m','5min'],'15m':['15m','15min'],'1h':['1h','1h']};
+const TABS=[['m','Märkte'],['c','Charts'],['i','Bild'],['d','Daytrade'],['p','Portfolio'],['s','Mehr']];
+const def=()=>({cash:10000,pos:{},hist:[],key:''});
+let P;try{P=JSON.parse(localStorage.getItem('stockai'))||def()}catch(e){P=def()}
+const save=()=>{try{localStorage.setItem('stockai',JSON.stringify(P))}catch(e){}};
+let S={tab:'m',sym:'BTC/USDT',tf:'5m'};const px={};const CUS={};const get=id=>SYMS.find(x=>x.id==id)||CUS[id];let BN=null;
+const f=x=>x>=100?x.toFixed(2):x.toFixed(4);
+const $=id=>document.getElementById(id);
+
+/* ---------- Daten (nur echte Marktdaten, sonst Fehlermeldung) ---------- */
+async function candles(id,tf){
+ const s=get(id);let out;
+ if(s.src=='b'){
+  const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${s.b}&interval=${TF[tf][0]}&limit=200`);
+  if(!r.ok)throw Error('Binance-Daten sind gerade nicht erreichbar.');
+  out=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+ }else{
+  if(!P.key)throw Error('Für Gold, Forex und Aktien brauchst du einen kostenlosen Twelve-Data-Schlüssel (Tab „Mehr“).');
+  const r=await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(id)}&interval=${TF[tf][1]}&outputsize=200&apikey=${P.key}`);
+  const d=await r.json();
+  if(d.status=='error'||!d.values)throw Error(d.message||'Keine Daten erhalten.');
+  out=d.values.reverse().map(k=>({t:k.datetime,o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.volume||0)}));
+ }
+ px[id]=out[out.length-1].c;return out;
+}
+
+/* ---------- Technische Analyse ---------- */
+const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map((x,i)=>i?(e=x*k+e*(1-k)):e)};
+function rsi(c,n=14){let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];d>0?g+=d:l-=d}g/=n;l/=n;
+ for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}
+ return l==0?100:100-100/(1+g/l)}
+function analyse(cs){
+ const c=cs.map(x=>x.c),n=c.length,last=c[n-1];
+ const e20=ema(c,20),e50=ema(c,50),e12=ema(c,12),e26=ema(c,26);
+ const m=e12.map((x,i)=>x-e26[i]),sg=ema(m,9),h=m[n-1]-sg[n-1];
+ const R=rsi(c);
+ const rets=c.slice(-21).map((x,i,a)=>i?(x-a[i-1])/a[i-1]*100:0).slice(1);
+ const mean=rets.reduce((a,b)=>a+b,0)/rets.length,vola=Math.sqrt(rets.reduce((a,b)=>a+(b-mean)**2,0)/rets.length);
+ const vs=cs.map(x=>x.v),vr=vs.slice(-50).reduce((a,b)=>a+b,0)>0?(vs.slice(-5).reduce((a,b)=>a+b,0)/5)/(vs.slice(-50).reduce((a,b)=>a+b,0)/50):null;
+ const sup=Math.min(...cs.slice(-50).map(x=>x.l)),res=Math.max(...cs.slice(-50).map(x=>x.h));
+ let sc=0;sc+=e20[n-1]>e50[n-1]?1:-1;sc+=last>e50[n-1]?1:-1;sc+=h>0?1:-1;
+ if(R<30)sc+=1;else if(R>70)sc-=1;
+ const sig=sc>=3?'BUY':sc<=-3?'SELL':'WAIT';
+ const txt={BUY:'Der Kurs zeigt aktuell einen Aufwärtstrend.',SELL:'Der Kurs zeigt aktuell einen Abwärtstrend.',WAIT:'Der Markt ist gerade unklar.'}[sig];
+ const risk=vola>0.6?'Hoch':vola>0.2?'Mittel':'Niedrig';
+ return{sig,txt,sc,last,R,h,vola,vr,sup,res,e20,e50,risk,trend:e20[n-1]>e50[n-1]?'Aufwärts':'Abwärts'};
+}
+function draw(cv,cs,a){
+ const dpr=devicePixelRatio||1,w=cv.clientWidth,H=cv.clientHeight;cv.width=w*dpr;cv.height=H*dpr;
+ const x=cv.getContext('2d');x.scale(dpr,dpr);const N=70,d=cs.slice(-N);
+ const hi=Math.max(...d.map(k=>k.h)),lo=Math.min(...d.map(k=>k.l)),pad=(hi-lo)*.05||1;
+ const Y=v=>H-14-(v-(lo-pad))/(hi-lo+2*pad)*(H-28),bw=w/d.length;
+ [[a.sup,'#19e38b'],[a.res,'#ff4d5e']].forEach(([v,col])=>{if(v<lo-pad||v>hi+pad)return;x.strokeStyle=col;x.setLineDash([4,4]);x.beginPath();x.moveTo(0,Y(v));x.lineTo(w,Y(v));x.stroke()});
+ x.setLineDash([]);
+ d.forEach((k,i)=>{const col=k.c>=k.o?'#19e38b':'#ff4d5e',cx=i*bw+bw/2;x.strokeStyle=x.fillStyle=col;
+  x.beginPath();x.moveTo(cx,Y(k.h));x.lineTo(cx,Y(k.l));x.stroke();
+  const y1=Y(Math.max(k.o,k.c)),y2=Y(Math.min(k.o,k.c));x.fillRect(cx-bw*.35,y1,bw*.7,Math.max(1,y2-y1))});
+ x.strokeStyle='#ffc933';x.lineWidth=1.5;x.beginPath();
+ a.e20.slice(-N).forEach((v,i)=>i?x.lineTo(i*bw+bw/2,Y(v)):x.moveTo(bw/2,Y(v)));x.stroke();
+}
+
+/* ---------- Oberfläche ---------- */
+function go(t){if(t)S.tab=t;
+ $('nav').innerHTML=TABS.map(([k,n])=>`<button class="${S.tab==k?'on':''}" onclick="go('${k}')">${n}</button>`).join('');
+ const v=$('v');({m:vM,c:vC,i:vI,d:vD,p:vP,s:vS})[S.tab](v);scrollTo(0,0)}
+const disc='<p class="warn">Modellergebnis auf Basis von Kursdaten. Keine Anlageberatung, keine Garantie. Es werden keine echten Orders ausgeführt.</p>';
+function ctrl(){return `<select onchange="S.sym=this.value;go()">${[...SYMS,...Object.values(CUS).filter(c=>!SYMS.find(x=>x.id==c.id))].map(s=>`<option value="${s.id}" ${s.id==S.sym?'selected':''}>${s.n} (${s.id})</option>`).join('')}</select><button class="btn o" style="margin-top:8px;padding:12px" onclick="go('m')">Anderen Markt suchen</button>
+<div class="tfs">${Object.keys(TF).map(t=>`<button class="${S.tf==t?'on':''}" onclick="S.tf='${t}';go()">${t}</button>`).join('')}</div>`}
+
+async function vM(v){
+ v.innerHTML=`<h1>Stock AI</h1><p class="sub"><span class="dot"></span>Märkte · echte Kurse, keine Beispieldaten</p><input id="q" placeholder="Markt suchen: Tesla, XAU, DOGE, EUR …" oninput="srch(this.value)" autocapitalize="off" autocorrect="off"><div class="card" id="sr" style="display:none;margin-top:10px"></div><h2>Favoriten</h2><div class="card" id="ml"></div>${disc}`;
+ const ml=$('ml'),row=(s,p,ch)=>`<div class="row" onclick="S.sym='${s.id}';go('d')"><div><b>${s.n}</b><div class="mu">${s.id}</div></div><div style="text-align:right"><b>${p}</b><div class="${ch>=0?'up':'dn'}">${ch==null?'':(ch>=0?'+':'')+ch.toFixed(2)+'% (24h)'}</div></div></div>`;
+ ml.innerHTML=SYMS.map(s=>row(s,'…',null)).join('');
+ let t={};try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(SYMS.filter(s=>s.b).map(s=>s.b))));(await r.json()).forEach(k=>t[k.symbol]=k)}catch(e){}
+ if(S.tab!='m')return;
+ ml.innerHTML=SYMS.map(s=>{const k=s.b&&t[s.b];
+  if(k){px[s.id]=+k.lastPrice;return row(s,f(+k.lastPrice),+k.priceChangePercent)}
+  return row(s,s.src=='t'?'<span class="mu">antippen</span>':'<span class="mu">n/a</span>',null)}).join('');
+ if(!Object.keys(t).length)ml.insertAdjacentHTML('afterbegin','<div class="err">Krypto-Kurse konnten nicht geladen werden. Internet prüfen.</div>');
+}
+async function vC(v){
+ v.innerHTML=`<h1>Charts</h1>${ctrl()}<div class="card" style="padding:8px"><canvas id="cv"></canvas></div><p class="mu" id="ci">Lade echte Kurse…</p><p class="mu">Gelb: Trendlinie (EMA 20) · Grün gestrichelt: Unterstützung · Rot gestrichelt: Widerstand</p>${disc}`;
+ try{const cs=await candles(S.sym,S.tf),a=analyse(cs);if(S.tab!='c')return;draw($('cv'),cs,a);$('ci').textContent='Letzter Kurs: '+f(a.last)}
+ catch(e){if(S.tab=='c')$('ci').outerHTML=`<div class="err">${e.message}</div>`}
+}
+async function vD(v){
+ v.innerHTML=`<h1>Day Trading</h1>${ctrl()}<div id="dd" class="card mu">Analysiere echte Kurse…</div>${disc}`;
+ try{const cs=await candles(S.sym,S.tf),a=analyse(cs);if(S.tab!='d')return;
+  $('dd').outerHTML=`<div class="sig ${a.sig}"><b>${a.sig}</b><span>${a.txt}</span></div>
+  <div class="grid">
+   <div class="card"><span class="mu">Kurs</span><b>${f(a.last)}</b></div>
+   <div class="card"><span class="mu">Trend</span><b>${a.trend}</b></div>
+   <div class="card"><span class="mu">RSI</span><b>${a.R.toFixed(0)}</b></div>
+   <div class="card"><span class="mu">MACD</span><b class="${a.h>0?'up':'dn'}">${a.h>0?'positiv':'negativ'}</b></div>
+   <div class="card"><span class="mu">Risiko (Schwankung)</span><b>${a.risk}</b></div>
+   <div class="card"><span class="mu">Volumen</span><b>${a.vr==null?'k. A.':a.vr>1.3?'hoch':a.vr<0.7?'niedrig':'normal'}</b></div>
+   <div class="card"><span class="mu">Unterstützung</span><b class="up">${f(a.sup)}</b></div>
+   <div class="card"><span class="mu">Widerstand</span><b class="dn">${f(a.res)}</b></div>
+  </div><button class="btn o" onclick="go('p')">Zum Paper-Trading</button>`;
+ }catch(e){if(S.tab=='d')$('dd').outerHTML=`<div class="err">${e.message}</div>`}
+}
+function vI(v){
+ v.innerHTML=`<h1>Bildanalyse</h1><p class="sub">Lade einen TradingView-Screenshot hoch.</p>
+ <div class="card"><input type="file" accept="image/*" id="fi"><div id="im"></div></div>
+ <div class="card mu">Die KI-Auswertung (Trend, BUY/SELL/WAIT, Risiko, Support/Resistance) kommt in <b>Schritt 2</b>. Dafür brauchen wir einen kleinen kostenlosen Server. Aktuell prüft die App nur, ob dein Bild scharf genug ist. Das Bild verlässt dein Gerät nicht.</div>${disc}`;
+ $('fi').onchange=e=>{const file=e.target.files[0];if(!file)return;const img=new Image();img.onload=()=>{
+  const c=document.createElement('canvas'),s=Math.min(1,600/img.width);c.width=img.width*s;c.height=img.height*s;
+  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height).data;
+  let g=[],W=c.width;for(let i=0;i<d.length;i+=4)g.push(d[i]*.3+d[i+1]*.59+d[i+2]*.11);
+  let sum=0,sq=0,k=0;for(let y=1;y<c.height-1;y++)for(let xx=1;xx<W-1;xx++){const i=y*W+xx,l=4*g[i]-g[i-1]-g[i+1]-g[i-W]-g[i+W];sum+=l;sq+=l*l;k++}
+  const vr=sq/k-(sum/k)**2,ok=img.width>=800&&vr>60;
+  $('im').innerHTML=`<img src="${img.src}" style="width:100%;border-radius:14px;margin-top:12px"><p class="${ok?'up':'dn'}">${ok?'Bild ist scharf genug.':'Das Bild wirkt unscharf oder zu klein. Mache bitte einen größeren, klareren Screenshot.'}</p>`};
+  img.src=URL.createObjectURL(file)};
+}
+function vP(v){
+ const pos=Object.entries(P.pos);let tot=P.cash;
+ pos.forEach(([k,p])=>tot+=p.q*(px[k]||p.e));
+ v.innerHTML=`<h1>Portfolio</h1><p class="sub">Virtuelles Geld · keine echten Käufe</p>
+ <div class="card"><span class="mu">Gesamtwert</span><b style="font-size:32px;display:block">${tot.toFixed(2)} €</b><span class="mu">Bargeld: ${P.cash.toFixed(2)} €</span></div>
+ <h2>Neue Simulation</h2><div class="card">${ctrl().split('<div class="tfs">')[0]}<input id="am" type="number" inputmode="decimal" value="1000" style="margin-top:10px">
+ <div class="btns"><button class="btn" onclick="trade('b')">Paper-BUY</button><button class="btn r" onclick="trade('s')">Paper-SELL</button></div><p class="mu" id="pm"></p></div>
+ <h2>Positionen</h2><div class="card">${pos.length?pos.map(([k,p])=>{const c=px[k]||p.e,pl=(c-p.e)*p.q;return `<div class="row"><div><b>${k}</b><div class="mu">${p.q.toFixed(5)} Stk. · Einstieg ${f(p.e)}</div></div><b class="${pl>=0?'up':'dn'}">${pl>=0?'+':''}${pl.toFixed(2)} €</b></div>`}).join(''):'<span class="mu">Noch keine offenen Positionen.</span>'}</div>
+ <h2>Verlauf</h2><div class="card">${P.hist.length?P.hist.slice().reverse().slice(0,20).map(h=>`<div class="row"><div><b>${h.a} ${h.s}</b><div class="mu">${new Date(h.t).toLocaleString('de-DE')} · ${f(h.p)}</div></div><b class="${h.pl==null?'':h.pl>=0?'up':'dn'}">${h.pl==null?'':(h.pl>=0?'+':'')+h.pl.toFixed(2)+' €'}</b></div>`).join(''):'<span class="mu">Noch keine Simulationen.</span>'}</div>${disc}`;
+}
+async function trade(t){
+ const m=$('pm');m.textContent='Hole echten Kurs…';
+ try{const cs=await candles(S.sym,'1m'),p=cs[cs.length-1].c,amt=+$('am').value;
+  if(t=='b'){if(!(amt>0)||amt>P.cash)throw Error('Nicht genug virtuelles Geld.');
+   const o=P.pos[S.sym]||{q:0,e:0},q=amt/p;P.pos[S.sym]={q:o.q+q,e:(o.q*o.e+amt)/(o.q+q)};P.cash-=amt;P.hist.push({a:'BUY',s:S.sym,p,t:Date.now(),pl:null})}
+  else{const o=P.pos[S.sym];if(!o)throw Error('Keine offene Position in diesem Markt.');
+   const pl=(p-o.e)*o.q;P.cash+=o.q*p;delete P.pos[S.sym];P.hist.push({a:'SELL',s:S.sym,p,t:Date.now(),pl})}
+  save();vP($('v'));
+ }catch(e){m.innerHTML=`<span class="dn">${e.message}</span>`}
+}
+function vS(v){
+ v.innerHTML=`<h1>Einstellungen</h1>
+ <h2>Marktdaten</h2><div class="card"><p class="mu">Krypto läuft ohne Schlüssel (Binance, öffentlich). Für Gold, Silber, Forex und Aktien: kostenlosen Schlüssel auf twelvedata.com holen und hier einfügen.</p>
+ <input id="k" placeholder="Twelve-Data-Schlüssel" value="${P.key}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.key=$('k').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
+ <h2>Broker Center</h2><div class="card mu">Vorbereitet für später: nur Lesezugriff über offizielle Schnittstellen und Paper-Trading. Keine echten Orders, keine Passwörter.</div>
+ <h2>Paper-Trading</h2><div class="card"><button class="btn r" onclick="if(confirm('Alles zurücksetzen?')){P=def();save();go()}">Portfolio zurücksetzen (10.000 €)</button></div>${disc}`;
+}
+let st;
+function srch(q){clearTimeout(st);q=q.trim();const b=$('sr');if(q.length<2){b.style.display='none';return}
+ st=setTimeout(async()=>{b.style.display='block';b.innerHTML='<span class="mu">Suche…</span>';let res=[],msg='';
+  try{if(!BN){const r=await fetch('https://data-api.binance.vision/api/v3/exchangeInfo');BN=(await r.json()).symbols.filter(x=>x.status=='TRADING'&&x.quoteAsset=='USDT').map(x=>({id:x.baseAsset+'/USDT',n:x.baseAsset+' (Krypto)',src:'b',b:x.symbol}))}
+   const u=q.toUpperCase();res=BN.filter(x=>x.id.startsWith(u)||x.n.toUpperCase().startsWith(u)).slice(0,8)}catch(e){}
+  if(P.key){try{const r=await fetch('https://api.twelvedata.com/symbol_search?outputsize=15&symbol='+encodeURIComponent(q));const d=await r.json();
+   (d.data||[]).forEach(x=>{if(!res.find(y=>y.id==x.symbol))res.push({id:x.symbol,n:x.instrument_name+' · '+x.exchange+' ('+x.instrument_type+')',src:'t'})})}catch(e){}}
+  else msg='<p class="mu">Für Aktien, Gold und Forex: Schlüssel unter „Mehr“ eintragen.</p>';
+  res.forEach(x=>CUS[x.id]=x);
+  b.innerHTML=(res.length?res.map(x=>`<div class="row" onclick="pick('${x.id}')"><div><b>${x.id}</b><div class="mu">${x.n}</div></div></div>`).join(''):'<span class="mu">Nichts gefunden.</span>')+msg},350)}
+function pick(id){S.sym=id;go('d')}
+go();
+</script></body></html>
