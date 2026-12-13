@@ -145,18 +145,30 @@ async function vD(v){
   </div><button class="btn o" onclick="go('p')">Zum Paper-Trading</button>`;
  }catch(e){if(S.tab=='d')$('dd').outerHTML=`<div class="err">${e.message}</div>`}
 }
+let IMG='';
+const esc=x=>String(x==null?'':x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
 function vI(v){
- v.innerHTML=`<h1>Bildanalyse</h1><p class="sub">Lade einen TradingView-Screenshot hoch.</p>
- <div class="card"><input type="file" accept="image/*" id="fi"><div id="im"></div></div>
- <div class="card mu">Die KI-Auswertung (Trend, BUY/SELL/WAIT, Risiko, Support/Resistance) kommt in <b>Schritt 2</b>. Dafür brauchen wir einen kleinen kostenlosen Server. Aktuell prüft die App nur, ob dein Bild scharf genug ist. Das Bild verlässt dein Gerät nicht.</div>${disc}`;
+ v.innerHTML=`<h1>Bildanalyse</h1><p class="sub">Lade einen TradingView- oder MetaTrader-Screenshot hoch.</p>
+ <div class="card"><input type="file" accept="image/*" id="fi"><div id="im"></div></div><div id="ir"></div>${disc}`;
  $('fi').onchange=e=>{const file=e.target.files[0];if(!file)return;const img=new Image();img.onload=()=>{
-  const c=document.createElement('canvas'),s=Math.min(1,600/img.width);c.width=img.width*s;c.height=img.height*s;
-  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height).data;
-  let g=[],W=c.width;for(let i=0;i<d.length;i+=4)g.push(d[i]*.3+d[i+1]*.59+d[i+2]*.11);
-  let sum=0,sq=0,k=0;for(let y=1;y<c.height-1;y++)for(let xx=1;xx<W-1;xx++){const i=y*W+xx,l=4*g[i]-g[i-1]-g[i+1]-g[i-W]-g[i+W];sum+=l;sq+=l*l;k++}
-  const vr=sq/k-(sum/k)**2,ok=img.width>=800&&vr>60;
-  $('im').innerHTML=`<img src="${img.src}" style="width:100%;border-radius:14px;margin-top:12px"><p class="${ok?'up':'dn'}">${ok?'Bild ist scharf genug.':'Das Bild wirkt unscharf oder zu klein. Mache bitte einen größeren, klareren Screenshot.'}</p>`};
+  const c=document.createElement('canvas'),k=Math.min(1,1280/Math.max(img.width,img.height));c.width=img.width*k;c.height=img.height*k;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);IMG=c.toDataURL('image/jpeg',.85).split(',')[1];
+  $('im').innerHTML='<img src="'+img.src+'" style="width:100%;border-radius:14px;margin-top:12px"><button class="btn" onclick="ana()">Analysieren</button>';$('ir').innerHTML=''};
   img.src=URL.createObjectURL(file)};
+}
+async function ana(){
+ const r=$('ir');
+ if(!P.gkey){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Google-Schlüssel (Tab „Mehr“).</div>';return}
+ r.innerHTML='<div class="card mu">Analysiere Bild…</div>';
+ const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur als JSON mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT wenn unklar), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
+ try{
+  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(P.gm||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':P.gkey},
+   body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:IMG}}]}],generationConfig:{temperature:0.2,responseMimeType:'application/json'}})});
+  const d=await res.json();if(!res.ok)throw Error((d.error&&d.error.message)||('Fehler '+res.status));
+  const t=d.candidates[0].content.parts.map(q=>q.text||'').join('').replace(/```json|```/g,'').trim(),a=JSON.parse(t);
+  const sig=(['BUY','SELL','WAIT'].includes(a.signal)&&a.qualitaet!='schlecht')?a.signal:'WAIT';
+  r.innerHTML='<div class="sig '+sig+'"><b>'+sig+'</b><span>'+esc(a.grund)+'</span></div><div class="grid"><div class="card"><span class="mu">Trend</span><b>'+esc(a.trend)+'</b></div><div class="card"><span class="mu">Risiko</span><b>'+esc(a.risiko)+'</b></div><div class="card"><span class="mu">Unterstützung</span><b class="up">'+esc(a.unterstuetzung)+'</b></div><div class="card"><span class="mu">Widerstand</span><b class="dn">'+esc(a.widerstand)+'</b></div></div>'+(a.qualitaet=='schlecht'?'<div class="err" style="margin-top:12px">Das Bild ist zu unklar. Mache einen größeren, schärferen Screenshot.</div>':'')+'<p class="mu">Bildqualität: '+esc(a.qualitaet)+'</p>';
+ }catch(e){r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
 }
 function vP(v){
  const pos=Object.entries(P.pos);let tot=P.cash;
@@ -182,6 +194,8 @@ function vS(v){
  v.innerHTML=`<h1>Einstellungen</h1>
  <h2>Marktdaten</h2><div class="card"><p class="mu">Krypto läuft ohne Schlüssel (Binance, öffentlich). Für Gold, Silber, Forex und Aktien: kostenlosen Schlüssel auf twelvedata.com holen und hier einfügen.</p>
  <input id="k" placeholder="Twelve-Data-Schlüssel" value="${P.key}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.key=$('k').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
+ <h2>Bildanalyse (Google Gemini)</h2><div class="card"><p class="mu">Kostenlosen Schlüssel auf aistudio.google.com holen („Get API key“). Das Bild wird zur Auswertung an Google gesendet.</p>
+ <input id="gk" placeholder="Google-Schlüssel" value="${P.gkey||''}" autocapitalize="off" autocorrect="off"><input id="gm" style="margin-top:10px" value="${P.gm||'gemini-2.5-flash'}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.gkey=$('gk').value.trim();P.gm=$('gm').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
  <h2>Broker Center</h2><div class="card mu">Vorbereitet für später: nur Lesezugriff über offizielle Schnittstellen und Paper-Trading. Keine echten Orders, keine Passwörter.</div>
  <h2>Paper-Trading</h2><div class="card"><button class="btn r" onclick="if(confirm('Alles zurücksetzen?')){P=def();save();go()}">Portfolio zurücksetzen (10.000 €)</button></div>${disc}`;
 }
