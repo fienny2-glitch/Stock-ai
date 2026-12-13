@@ -158,14 +158,25 @@ function vI(v){
 }
 async function ana(){
  const r=$('ir');
- if(!P.gkey){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Google-Schlüssel (Tab „Mehr“).</div>';return}
+ if(!P.gkey){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Schlüssel (Tab „Mehr“).</div>';return}
  r.innerHTML='<div class="card mu">Analysiere Bild…</div>';
- const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur als JSON mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT wenn unklar), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
+ const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur mit einem JSON-Objekt und sonst nichts, mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT wenn unklar), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
  try{
-  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(P.gm||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':P.gkey},
-   body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:IMG}}]}],generationConfig:{temperature:0.2,responseMimeType:'application/json'}})});
-  const d=await res.json();if(!res.ok)throw Error((d.error&&d.error.message)||('Fehler '+res.status));
-  const t=d.candidates[0].content.parts.map(q=>q.text||'').join('').replace(/```json|```/g,'').trim(),a=JSON.parse(t);
+  let res,d,txt;
+  if(P.gkey.startsWith('gsk_')){
+   res=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+P.gkey},
+    body:JSON.stringify({model:P.gm||'qwen/qwen3.8-27b',temperature:0.2,messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+IMG}}]}]})});
+   d=await res.json();if(!res.ok)throw Error((d.error&&d.error.message)||('Fehler '+res.status));
+   txt=d.choices[0].message.content;
+  }else{
+   res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(P.gm||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':P.gkey},
+    body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'image/jpeg',data:IMG}}]}],generationConfig:{temperature:0.2}})});
+   d=await res.json();if(!res.ok)throw Error((d.error&&d.error.message)||('Fehler '+res.status));
+   txt=d.candidates[0].content.parts.map(q=>q.text||'').join('');
+  }
+  txt=txt.replace(/<think>[\s\S]*?<\/think>/g,'');const m=txt.match(/\{[\s\S]*\}/);
+  if(!m)throw Error('Die Antwort der KI war nicht lesbar. Bitte noch einmal versuchen.');
+  const a=JSON.parse(m[0]);
   const sig=(['BUY','SELL','WAIT'].includes(a.signal)&&a.qualitaet!='schlecht')?a.signal:'WAIT';
   r.innerHTML='<div class="sig '+sig+'"><b>'+sig+'</b><span>'+esc(a.grund)+'</span></div><div class="grid"><div class="card"><span class="mu">Trend</span><b>'+esc(a.trend)+'</b></div><div class="card"><span class="mu">Risiko</span><b>'+esc(a.risiko)+'</b></div><div class="card"><span class="mu">Unterstützung</span><b class="up">'+esc(a.unterstuetzung)+'</b></div><div class="card"><span class="mu">Widerstand</span><b class="dn">'+esc(a.widerstand)+'</b></div></div>'+(a.qualitaet=='schlecht'?'<div class="err" style="margin-top:12px">Das Bild ist zu unklar. Mache einen größeren, schärferen Screenshot.</div>':'')+'<p class="mu">Bildqualität: '+esc(a.qualitaet)+'</p>';
  }catch(e){r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
@@ -194,8 +205,8 @@ function vS(v){
  v.innerHTML=`<h1>Einstellungen</h1>
  <h2>Marktdaten</h2><div class="card"><p class="mu">Krypto läuft ohne Schlüssel (Binance, öffentlich). Für Gold, Silber, Forex und Aktien: kostenlosen Schlüssel auf twelvedata.com holen und hier einfügen.</p>
  <input id="k" placeholder="Twelve-Data-Schlüssel" value="${P.key}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.key=$('k').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
- <h2>Bildanalyse (Google Gemini)</h2><div class="card"><p class="mu">Kostenlosen Schlüssel auf aistudio.google.com holen („Get API key“). Das Bild wird zur Auswertung an Google gesendet.</p>
- <input id="gk" placeholder="Google-Schlüssel" value="${P.gkey||''}" autocapitalize="off" autocorrect="off"><input id="gm" style="margin-top:10px" value="${P.gm||'gemini-2.5-flash'}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.gkey=$('gk').value.trim();P.gm=$('gm').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
+ <h2>Bildanalyse (Groq oder Google)</h2><div class="card"><p class="mu">Kostenlosen Schlüssel auf console.groq.com holen (beginnt mit gsk_). Ein Google-Schlüssel geht auch. Das Bild wird zur Auswertung an den Anbieter gesendet.</p>
+ <input id="gk" placeholder="Schlüssel (Groq: gsk_…)" value="${P.gkey||''}" autocapitalize="off" autocorrect="off"><input id="gm" style="margin-top:10px" placeholder="Modell (leer lassen = automatisch)" value="${P.gm||''}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.gkey=$('gk').value.trim();P.gm=$('gm').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
  <h2>Broker Center</h2><div class="card mu">Vorbereitet für später: nur Lesezugriff über offizielle Schnittstellen und Paper-Trading. Keine echten Orders, keine Passwörter.</div>
  <h2>Paper-Trading</h2><div class="card"><button class="btn r" onclick="if(confirm('Alles zurücksetzen?')){P=def();save();go()}">Portfolio zurücksetzen (10.000 €)</button></div>${disc}`;
 }
