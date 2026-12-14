@@ -49,7 +49,7 @@ const TABS=[['m','Märkte'],['c','Charts'],['i','Bild'],['d','Daytrade'],['p','P
 const def=()=>({cash:10000,pos:{},hist:[],key:''});
 let P;try{P=JSON.parse(localStorage.getItem('stockai'))||def()}catch(e){P=def()}
 const save=()=>{try{localStorage.setItem('stockai',JSON.stringify(P))}catch(e){}};
-let S={tab:'m',sym:'BTC/USDT',tf:'5m'};const px={};const CUS={};const get=id=>SYMS.find(x=>x.id==id)||CUS[id];let BN=null;
+let S={tab:'m',sym:'BTC/USDT',tf:'5m'};const px={};const CUS={};const get=id=>SYMS.find(x=>x.id==id)||CUS[id];let BN=null;const PROXY='https://stockai-proxy.fienny2.workers.dev';const SRV=()=>(PROXY||P.px||'').replace(/\/+$/,'');
 const f=x=>x>=100?x.toFixed(2):x.toFixed(4);
 const $=id=>document.getElementById(id);
 
@@ -61,8 +61,9 @@ async function candles(id,tf){
   if(!r.ok)throw Error('Binance-Daten sind gerade nicht erreichbar.');
   out=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
  }else{
-  if(!P.key)throw Error('Für Gold, Forex und Aktien brauchst du einen kostenlosen Twelve-Data-Schlüssel (Tab „Mehr“).');
-  const r=await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(id)}&interval=${TF[tf][1]}&outputsize=200&apikey=${P.key}`);
+  if(!P.key&&!SRV())throw Error('Für Gold, Forex und Aktien brauchst du einen kostenlosen Twelve-Data-Schlüssel oder eine Server-Adresse (Tab „Mehr“).');
+  const qs=`symbol=${encodeURIComponent(id)}&interval=${TF[tf][1]}&outputsize=200`;
+  const r=await fetch(P.key?`https://api.twelvedata.com/time_series?${qs}&apikey=${P.key}`:`${SRV()}/td?e=time_series&${qs}`);
   const d=await r.json();
   if(d.status=='error'||!d.values)throw Error(d.message||'Keine Daten erhalten.');
   out=d.values.reverse().map(k=>({t:k.datetime,o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.volume||0)}));
@@ -158,12 +159,15 @@ function vI(v){
 }
 async function ana(){
  const r=$('ir');
- if(!P.gkey){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Schlüssel (Tab „Mehr“).</div>';return}
+ if(!P.gkey&&!SRV()){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Schlüssel oder eine Server-Adresse (Tab „Mehr“).</div>';return}
  r.innerHTML='<div class="card mu">Analysiere Bild…</div>';
  const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur mit einem JSON-Objekt und sonst nichts, mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT wenn unklar), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
  try{
   let res,d,txt;
-  if(P.gkey.startsWith('gsk_')){
+  if(!P.gkey){
+   res=await fetch(SRV()+'/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:IMG})});
+   d=await res.json();if(!res.ok)throw Error(d.error||('Fehler '+res.status));txt=d.text;
+  }else if(P.gkey.startsWith('gsk_')){
    res=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+P.gkey},
     body:JSON.stringify({model:P.gm||'qwen/qwen3.8-27b',temperature:0.2,messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+IMG}}]}]})});
    d=await res.json();if(!res.ok)throw Error((d.error&&d.error.message)||('Fehler '+res.status));
@@ -207,6 +211,7 @@ function vS(v){
  <input id="k" placeholder="Twelve-Data-Schlüssel" value="${P.key}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.key=$('k').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
  <h2>Bildanalyse (Groq oder Google)</h2><div class="card"><p class="mu">Kostenlosen Schlüssel auf console.groq.com holen (beginnt mit gsk_). Ein Google-Schlüssel geht auch. Das Bild wird zur Auswertung an den Anbieter gesendet.</p>
  <input id="gk" placeholder="Schlüssel (Groq: gsk_…)" value="${P.gkey||''}" autocapitalize="off" autocorrect="off"><input id="gm" style="margin-top:10px" placeholder="Modell (leer lassen = automatisch)" value="${P.gm||''}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.gkey=$('gk').value.trim();P.gm=$('gm').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
+ <h2>Server-Adresse (optional)</h2><div class="card"><p class="mu">Ohne eigene Schlüssel: Adresse des Stock-AI-Servers eintragen.</p><input id="px" placeholder="https://…workers.dev" value="${P.px||''}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.px=$('px').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
  <h2>Broker Center</h2><div class="card mu">Vorbereitet für später: nur Lesezugriff über offizielle Schnittstellen und Paper-Trading. Keine echten Orders, keine Passwörter.</div>
  <h2>Paper-Trading</h2><div class="card"><button class="btn r" onclick="if(confirm('Alles zurücksetzen?')){P=def();save();go()}">Portfolio zurücksetzen (10.000 €)</button></div>${disc}`;
 }
