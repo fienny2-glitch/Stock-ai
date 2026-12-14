@@ -57,12 +57,12 @@ const $=id=>document.getElementById(id);
 async function candles(id,tf){
  const s=get(id);let out;
  if(s.src=='b'){
-  const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${s.b}&interval=${TF[tf][0]}&limit=200`);
+  const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${s.b}&interval=${TF[tf][0]}&limit=1000`);
   if(!r.ok)throw Error('Binance-Daten sind gerade nicht erreichbar.');
   out=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
  }else{
   if(!P.key&&!SRV())throw Error('Für Gold, Forex und Aktien brauchst du einen kostenlosen Twelve-Data-Schlüssel oder eine Server-Adresse (Tab „Mehr“).');
-  const qs=`symbol=${encodeURIComponent(id)}&interval=${TF[tf][1]}&outputsize=200`;
+  const qs=`symbol=${encodeURIComponent(id)}&interval=${TF[tf][1]}&outputsize=1000`;
   const r=await fetch(P.key?`https://api.twelvedata.com/time_series?${qs}&apikey=${P.key}`:`${SRV()}/td?e=time_series&${qs}`);
   const d=await r.json();
   if(d.status=='error'||!d.values)throw Error(d.message||'Keine Daten erhalten.');
@@ -76,6 +76,7 @@ const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map((x,i)=>i?(e=x*k+e*(1-k
 function rsi(c,n=14){let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];d>0?g+=d:l-=d}g/=n;l/=n;
  for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}
  return l==0?100:100-100/(1+g/l)}
+function rsiS(c,n=14){const o=new Array(c.length).fill(50);let g=0,l=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1];if(i<=n){d>0?g+=d:l-=d;if(i==n){g/=n;l/=n;o[i]=l==0?100:100-100/(1+g/l)}}else{g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;o[i]=l==0?100:100-100/(1+g/l)}}return o}
 function analyse(cs){
  const c=cs.map(x=>x.c),n=c.length,last=c[n-1];
  const e20=ema(c,20),e50=ema(c,50),e12=ema(c,12),e26=ema(c,26);
@@ -85,12 +86,21 @@ function analyse(cs){
  const mean=rets.reduce((a,b)=>a+b,0)/rets.length,vola=Math.sqrt(rets.reduce((a,b)=>a+(b-mean)**2,0)/rets.length);
  const vs=cs.map(x=>x.v),vr=vs.slice(-50).reduce((a,b)=>a+b,0)>0?(vs.slice(-5).reduce((a,b)=>a+b,0)/5)/(vs.slice(-50).reduce((a,b)=>a+b,0)/50):null;
  const sup=Math.min(...cs.slice(-50).map(x=>x.l)),res=Math.max(...cs.slice(-50).map(x=>x.h));
- let sc=0;sc+=e20[n-1]>e50[n-1]?1:-1;sc+=last>e50[n-1]?1:-1;sc+=h>0?1:-1;
- if(R<30)sc+=1;else if(R>70)sc-=1;
- const sig=sc>=3?'BUY':sc<=-3?'SELL':'WAIT';
+ const th=P.th||1,rs=rsiS(c);
+ const scAt=i=>{let q=(e20[i]>e50[i]?1:-1)+(c[i]>e50[i]?1:-1)+(m[i]-sg[i]>0?1:-1);if(rs[i]<30)q++;else if(rs[i]>70)q--;return q};
+ const sc=scAt(n-1);
+ const S=[['Trend (EMA)',i=>e20[i]>e50[i]?1:-1],['Schwung (MACD)',i=>m[i]-sg[i]>0?1:-1],['Umkehr (RSI)',i=>rs[i]>50?-1:1],['Momentum',i=>c[i]>c[i-10]?1:-1],['Mix',i=>scAt(i)>=0?1:-1],['Gegen-Mix',i=>scAt(i)>0?-1:1]];
+ const A=60,sp=A+Math.floor((n-A-10)*0.7);
+ const ev=(f,H,x,y)=>{let h=0,k=0;for(let i=x;i<y&&i+H<n;i++){k++;const v=f(i);if((v>0&&c[i+H]>c[i])||(v<0&&c[i+H]<c[i]))h++}return[k?h/k:0,k]};
+ let best=null;
+ if(n>=150)for(const[nm,f]of S)for(const H of[3,5,10]){const[tr,tn]=ev(f,H,A,sp);if(tn>=30&&(!best||tr>best.tr))best={nm,f,H,tr,tn}}
+ if(!best)best={nm:S[4][0],f:S[4][1],H:5,tr:0,tn:0};
+ const[te,ten]=n>=150?ev(best.f,best.H,sp,n):[0,0];
+ const vote=best.f(n-1),need=th==3?0.55:th==2?0.5:0;
+ const sig=(th==1||(ten>=10&&te>=need))?(vote>0?'BUY':'SELL'):'WAIT';
  const txt={BUY:'Der Kurs zeigt aktuell einen Aufwärtstrend.',SELL:'Der Kurs zeigt aktuell einen Abwärtstrend.',WAIT:'Der Markt ist gerade unklar.'}[sig];
  const risk=vola>0.6?'Hoch':vola>0.2?'Mittel':'Niedrig';
- return{sig,txt,sc,last,R,h,vola,vr,sup,res,e20,e50,risk,trend:e20[n-1]>e50[n-1]?'Aufwärts':'Abwärts'};
+ return{sig,txt,sc,nm:best.nm,H:best.H,tr:Math.round(best.tr*100),te:ten?Math.round(te*100):null,ten,last,R,h,vola,vr,sup,res,e20,e50,risk,trend:e20[n-1]>e50[n-1]?'Aufwärts':'Abwärts'};
 }
 function draw(cv,cs,a){
  const dpr=devicePixelRatio||1,w=cv.clientWidth,H=cv.clientHeight;cv.width=w*dpr;cv.height=H*dpr;
@@ -125,15 +135,50 @@ async function vM(v){
   return row(s,s.src=='t'?'<span class="mu">antippen</span>':'<span class="mu">n/a</span>',null)}).join('');
  if(!Object.keys(t).length)ml.insertAdjacentHTML('afterbegin','<div class="err">Krypto-Kurse konnten nicht geladen werden. Internet prüfen.</div>');
 }
+let CV={n:70,off:0,x:null,y:null},CD=null;
+const tl=t=>{const d=typeof t=='number'?new Date(t):new Date(String(t).replace(' ','T')),z=q=>('0'+q).slice(-2);return isNaN(d)?'':z(d.getDate())+'.'+z(d.getMonth()+1)+' '+z(d.getHours())+':'+z(d.getMinutes())};
+const rd=()=>{if(S.tab=='c'&&CD)drawMT($('cv'),CD.cs,CD.a)};
+const zm=k=>{CV.n=Math.max(25,Math.min(300,Math.round(CV.n*k)));CV.off=Math.max(0,Math.min(CD.cs.length-CV.n,CV.off));rd()};
+function drawMT(cv,cs,a){
+ const dpr=devicePixelRatio||1,w=cv.clientWidth,H=cv.clientHeight;cv.width=w*dpr;cv.height=H*dpr;
+ const x=cv.getContext('2d');x.scale(dpr,dpr);x.fillStyle='#000';x.fillRect(0,0,w,H);
+ const PR=64,PB=22,cw=w-PR,ch=H-PB,N=CV.n,cap=N+3,bw=cw/cap;
+ const end=cs.length-CV.off,d=cs.slice(Math.max(0,end-N),end),sh=cap-d.length;
+ const hi=Math.max(...d.map(k=>k.h)),lo=Math.min(...d.map(k=>k.l)),pad=(hi-lo)*.08||1,rg=hi-lo+2*pad;
+ const Y=v=>ch-(v-(lo-pad))/rg*ch,X=i=>(i+sh)*bw+bw/2;
+ x.font='11px -apple-system,sans-serif';x.lineWidth=1;x.strokeStyle='#1d2631';x.fillStyle='#9aa4b5';x.setLineDash([3,4]);
+ for(let i=0;i<=8;i++){const v=lo-pad+rg*i/8,y=Y(v);x.beginPath();x.moveTo(0,y);x.lineTo(cw,y);x.stroke();x.fillText(f(v),cw+5,y+4)}
+ for(let i=1;i<5;i++){const xx=cw*i/5,k=d[Math.max(0,Math.min(d.length-1,Math.round(xx/bw-sh)))];x.beginPath();x.moveTo(xx,0);x.lineTo(xx,ch);x.stroke();if(k)x.fillText(tl(k.t),xx-26,H-6)}
+ [[a.sup,'#26a69a'],[a.res,'#ef5350']].forEach(([v,col])=>{if(v<lo-pad||v>hi+pad)return;x.strokeStyle=col;x.beginPath();x.moveTo(0,Y(v));x.lineTo(cw,Y(v));x.stroke()});
+ x.setLineDash([]);
+ d.forEach((k,i)=>{const col=k.c>=k.o?'#26a69a':'#ef5350',cx=X(i);x.strokeStyle=x.fillStyle=col;x.beginPath();x.moveTo(cx,Y(k.h));x.lineTo(cx,Y(k.l));x.stroke();const y1=Y(Math.max(k.o,k.c)),y2=Y(Math.min(k.o,k.c));x.fillRect(cx-bw*.36,y1,bw*.72,Math.max(1,y2-y1))});
+ x.strokeStyle='#f0b429';x.lineWidth=1.3;x.beginPath();a.e20.slice(Math.max(0,end-N),end).forEach((v,i)=>i?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v)));x.stroke();x.lineWidth=1;
+ const L=cs[cs.length-1];
+ if(CV.off==0){const y=Y(L.c),col=L.c>=L.o?'#26a69a':'#ef5350';x.strokeStyle=col;x.setLineDash([2,3]);x.beginPath();x.moveTo(0,y);x.lineTo(cw,y);x.stroke();x.setLineDash([]);x.fillStyle=col;x.fillRect(cw,y-9,PR,18);x.fillStyle='#000';x.fillText(f(L.c),cw+5,y+4)}
+ let sel=d[d.length-1];
+ if(CV.x!=null){const i=Math.max(0,Math.min(d.length-1,Math.floor(CV.x/bw)-sh));sel=d[i];x.strokeStyle='#8a94a6';x.setLineDash([4,3]);x.beginPath();x.moveTo(X(i),0);x.lineTo(X(i),ch);x.moveTo(0,CV.y);x.lineTo(cw,CV.y);x.stroke();x.setLineDash([]);const pv=lo-pad+rg*(ch-CV.y)/ch;x.fillStyle='#2a3342';x.fillRect(cw,CV.y-9,PR,18);x.fillStyle='#fff';x.fillText(f(pv),cw+5,CV.y+4)}
+ const g=get(S.sym);$('oh').innerHTML='<b style="color:#e8eefc">'+S.sym.replace('/','')+', '+(S.tf=='1h'?'H1':'M'+parseInt(S.tf))+'</b>  O '+f(sel.o)+'  H '+f(sel.h)+'  L '+f(sel.l)+'  C '+f(sel.c)+'<br>'+tl(sel.t)+(g&&g.src=='b'?' · Binance':' · Twelve Data');
+}
 async function vC(v){
- v.innerHTML=`<h1>Charts</h1>${ctrl()}<div class="card" style="padding:8px"><canvas id="cv"></canvas></div><p class="mu" id="ci">Lade echte Kurse…</p><p class="mu">Gelb: Trendlinie (EMA 20) · Grün gestrichelt: Unterstützung · Rot gestrichelt: Widerstand</p>${disc}`;
- try{const cs=await candles(S.sym,S.tf),a=analyse(cs);if(S.tab!='c')return;draw($('cv'),cs,a);$('ci').textContent='Letzter Kurs: '+f(a.last)}
- catch(e){if(S.tab=='c')$('ci').outerHTML=`<div class="err">${e.message}</div>`}
+ const opts=[...SYMS,...Object.values(CUS).filter(c=>!SYMS.find(x=>x.id==c.id))].map(s=>`<option value="${s.id}" ${s.id==S.sym?'selected':''}>${s.n} (${s.id})</option>`).join('');
+ v.innerHTML=`<div style="display:flex;gap:8px"><select style="flex:1;padding:10px" onchange="S.sym=this.value;CV.off=0;CV.x=null;go()">${opts}</select><button class="btn o" style="width:auto;margin:0;padding:0 16px" onclick="go('m')">Suche</button></div>
+ <div class="tfs" style="margin:8px 0">${Object.keys(TF).map(t=>`<button class="${S.tf==t?'on':''}" onclick="S.tf='${t}';CV.off=0;CV.x=null;go()">${t=='1h'?'H1':'M'+parseInt(t)}</button>`).join('')}</div>
+ <div id="oh" class="mu" style="font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height:36px">Lade echte Kurse…</div>
+ <canvas id="cv" style="height:56vh;min-height:320px;border:1px solid var(--line);border-radius:10px;touch-action:pan-y"></canvas>
+ <div class="tfs"><button onclick="zm(1.3)">−</button><button onclick="zm(1/1.3)">+</button><button onclick="CV.off=0;CV.x=null;rd()">Aktuell</button></div>
+ <p class="mu">Wischen: Chart verschieben · Tippen: Fadenkreuz · Gelb: Trendlinie · Grün/Rot gestrichelt: Unterstützung/Widerstand</p>${disc}`;
+ const cv=$('cv');let sx=null,so=0,mv=false;
+ cv.onpointerdown=e=>{sx=e.clientX;so=CV.off;mv=false};
+ cv.onpointermove=e=>{if(sx==null||!CD)return;const dx=e.clientX-sx;if(Math.abs(dx)>8)mv=true;if(mv){const bw=(cv.clientWidth-64)/(CV.n+3);CV.off=Math.max(0,Math.min(CD.cs.length-CV.n,so+Math.round(dx/bw)));rd()}};
+ cv.onpointerup=e=>{if(sx!=null&&!mv&&CD){const r=cv.getBoundingClientRect();if(CV.x==null){CV.x=e.clientX-r.left;CV.y=e.clientY-r.top}else CV.x=null;rd()}sx=null};
+ cv.onpointercancel=()=>{sx=null};
+ try{const cs=await candles(S.sym,S.tf),a=analyse(cs);CD={cs,a};if(S.tab!='c')return;rd()}
+ catch(e){if(S.tab=='c')$('oh').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
 }
 async function vD(v){
  v.innerHTML=`<h1>Day Trading</h1>${ctrl()}<div id="dd" class="card mu">Analysiere echte Kurse…</div>${disc}`;
  try{const cs=await candles(S.sym,S.tf),a=analyse(cs);if(S.tab!='d')return;
-  $('dd').outerHTML=`<div class="sig ${a.sig}"><b>${a.sig}</b><span>${a.txt}</span></div>
+  $('dd').outerHTML=`<div class="sig ${a.sig}"><b>${a.sig}</b><span>${a.txt}</span></div><p class="mu" style="text-align:center;margin:-4px 0 12px">Beste Regel für diesen Markt: ${a.nm}, Haltedauer ca. ${a.H} Kerzen. Training: ${a.tr} %${a.te!=null?' · Ungesehene Daten: '+a.te+' % ('+a.ten+' Tests)':''}. 50 % = Zufall.</p>
   <div class="grid">
    <div class="card"><span class="mu">Kurs</span><b>${f(a.last)}</b></div>
    <div class="card"><span class="mu">Trend</span><b>${a.trend}</b></div>
@@ -212,6 +257,7 @@ function vS(v){
  <h2>Bildanalyse (Groq oder Google)</h2><div class="card"><p class="mu">Kostenlosen Schlüssel auf console.groq.com holen (beginnt mit gsk_). Ein Google-Schlüssel geht auch. Das Bild wird zur Auswertung an den Anbieter gesendet.</p>
  <input id="gk" placeholder="Schlüssel (Groq: gsk_…)" value="${P.gkey||''}" autocapitalize="off" autocorrect="off"><input id="gm" style="margin-top:10px" placeholder="Modell (leer lassen = automatisch)" value="${P.gm||''}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.gkey=$('gk').value.trim();P.gm=$('gm').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
  <h2>Server-Adresse (optional)</h2><div class="card"><p class="mu">Ohne eigene Schlüssel: Adresse des Stock-AI-Servers eintragen.</p><input id="px" placeholder="https://…workers.dev" value="${P.px||''}" autocapitalize="off" autocorrect="off"><button class="btn" onclick="P.px=$('px').value.trim();save();this.textContent='Gespeichert'">Speichern</button></div>
+ <h2>Signal-Empfindlichkeit</h2><div class="card"><select onchange="P.th=+this.value;save()"><option value="1" ${(P.th||1)==1?'selected':''}>Mutig: immer BUY oder SELL</option><option value="2" ${P.th==2?'selected':''}>Normal: WAIT, wenn die Regel auf ungesehenen Daten nicht besser als Zufall war</option><option value="3" ${P.th==3?'selected':''}>Vorsichtig: WAIT, wenn die Regel unter 55 % lag</option></select></div>
  <h2>Broker Center</h2><div class="card mu">Vorbereitet für später: nur Lesezugriff über offizielle Schnittstellen und Paper-Trading. Keine echten Orders, keine Passwörter.</div>
  <h2>Paper-Trading</h2><div class="card"><button class="btn r" onclick="if(confirm('Alles zurücksetzen?')){P=def();save();go()}">Portfolio zurücksetzen (10.000 €)</button></div>${disc}`;
 }
