@@ -206,7 +206,7 @@ async function ana(){
  const r=$('ir');
  if(!P.gkey&&!SRV()){r.innerHTML='<div class="err">Dafür brauchst du einen kostenlosen Schlüssel oder eine Server-Adresse (Tab „Mehr“).</div>';return}
  r.innerHTML='<div class="card mu">Analysiere Bild…</div>';
- const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur mit einem JSON-Objekt und sonst nichts, mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT wenn unklar), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
+ const prompt='Du bist ein vorsichtiger Analyst für Chart-Screenshots (TradingView, MetaTrader). Analysiere NUR, was im Bild sichtbar ist. Wenn das Bild unscharf ist, Kerzen oder Preise nicht lesbar sind oder Infos fehlen, setze qualitaet auf "schlecht" und signal auf "WAIT". Antworte nur mit einem JSON-Objekt und sonst nichts, mit diesen Feldern: trend ("Aufwärts","Abwärts" oder "Seitwärts"), signal ("BUY","SELL" oder "WAIT"; WAIT nur, wenn das Bild nicht lesbar ist, sonst die wahrscheinlichere Richtung), grund (maximal 2 kurze, einfache deutsche Sätze), risiko ("Niedrig","Mittel" oder "Hoch"), unterstuetzung (Preis als Text oder "nicht erkennbar"), widerstand (Preis als Text oder "nicht erkennbar"), qualitaet ("gut","mittel" oder "schlecht").';
  try{
   let res,d,txt;
   if(!P.gkey){
@@ -226,8 +226,9 @@ async function ana(){
   txt=txt.replace(/<think>[\s\S]*?<\/think>/g,'');const m=txt.match(/\{[\s\S]*\}/);
   if(!m)throw Error('Die Antwort der KI war nicht lesbar. Bitte noch einmal versuchen.');
   const a=JSON.parse(m[0]);
-  const sig=(['BUY','SELL','WAIT'].includes(a.signal)&&a.qualitaet!='schlecht')?a.signal:'WAIT';
-  r.innerHTML='<div class="sig '+sig+'"><b>'+sig+'</b><span>'+esc(a.grund)+'</span></div><div class="grid"><div class="card"><span class="mu">Trend</span><b>'+esc(a.trend)+'</b></div><div class="card"><span class="mu">Risiko</span><b>'+esc(a.risiko)+'</b></div><div class="card"><span class="mu">Unterstützung</span><b class="up">'+esc(a.unterstuetzung)+'</b></div><div class="card"><span class="mu">Widerstand</span><b class="dn">'+esc(a.widerstand)+'</b></div></div>'+(a.qualitaet=='schlecht'?'<div class="err" style="margin-top:12px">Das Bild ist zu unklar. Mache einen größeren, schärferen Screenshot.</div>':'')+'<p class="mu">Bildqualität: '+esc(a.qualitaet)+'</p>';
+  let sig=(['BUY','SELL','WAIT'].includes(a.signal)&&a.qualitaet!='schlecht')?a.signal:'WAIT',fb=false;
+  if(sig=='WAIT'&&a.qualitaet!='schlecht'&&(P.th||1)==1&&(a.trend=='Aufwärts'||a.trend=='Abwärts')){sig=a.trend=='Aufwärts'?'BUY':'SELL';fb=true}
+  r.innerHTML='<div class="sig '+sig+'"><b>'+sig+'</b><span>'+esc(a.grund)+'</span></div>'+(fb?'<p class="mu" style="text-align:center;margin:-4px 0 12px">Die KI war unsicher. Die Richtung folgt dem erkannten Trend, das Signal ist schwach.</p>':'')+'<div class="grid"><div class="card"><span class="mu">Trend</span><b>'+esc(a.trend)+'</b></div><div class="card"><span class="mu">Risiko</span><b>'+esc(a.risiko)+'</b></div><div class="card"><span class="mu">Unterstützung</span><b class="up">'+esc(a.unterstuetzung)+'</b></div><div class="card"><span class="mu">Widerstand</span><b class="dn">'+esc(a.widerstand)+'</b></div></div>'+(a.qualitaet=='schlecht'?'<div class="err" style="margin-top:12px">Das Bild ist zu unklar. Mache einen größeren, schärferen Screenshot.</div>':'')+'<p class="mu">Bildqualität: '+esc(a.qualitaet)+'</p>';
  }catch(e){r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
 }
 function vP(v){
