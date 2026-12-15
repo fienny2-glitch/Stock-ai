@@ -181,10 +181,10 @@ function rdeb(d){
  return (d.a?'<div class="card mu" style="margin-top:12px">Bild-KI las: Trend '+esc(d.a.trend)+' · Unterstützung '+esc(d.a.unterstuetzung)+' · Widerstand '+esc(d.a.widerstand)+'</div>':'')+'<div class="sig '+d.final+'" style="padding:16px;margin-top:12px"><b style="font-size:34px">'+d.final+'</b><span>Abstimmung: '+d.counts.BUY+' BUY · '+d.counts.SELL+' SELL · '+d.counts.WAIT+' WAIT</span></div>'+(d.note?'<p class="mu">'+esc(d.note)+'</p>':'')+d.r2.map(x=>'<div class="card"><b>'+esc(x.role.split(' (')[0])+'</b> <span class="mu">('+esc(nm(x.model))+')</span><div>Runde 1: <b class="'+col[x.first]+'">'+x.first+'</b> → Runde 2: <b class="'+col[x.vote]+'">'+x.vote+'</b></div><div class="mu">'+esc(x.reason)+'</div></div>').join('')+'<p class="mu">Das sind offene KI-Modelle über Groq und keine Garantie. Mehrere KIs können sich auch gemeinsam irren.</p>';
 }
 async function adeb(){
- const r=$('db');if(!IMG||!SRV()){r.innerHTML='<div class="err">Server-Adresse oder Bild fehlt.</div>';return}
- r.innerHTML='<div class="card mu">Eine KI liest das Bild, dann diskutieren drei KIs … das dauert etwa 20 bis 40 Sekunden.</div>';
+ const r=$('db');if(!LI||!SRV()){r.innerHTML='<div class="err">Server-Adresse oder Analyse fehlt.</div>';return}
+ r.innerHTML='<div class="card mu">Drei KIs diskutieren die Bildanalyse … das dauert etwa 10 bis 30 Sekunden.</div>';
  try{
-  const res=await fetch(SRV()+'/aidebate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:IMG})});
+  const res=await fetch(SRV()+'/aidebate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({a:LI})});
   const d=await res.json();if(!res.ok)throw Error(d.error||('Fehler '+res.status));
   r.innerHTML=rdeb(d);
  }catch(e){r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
@@ -215,7 +215,7 @@ async function vD(v){
   </div><button class="btn o" onclick="go('p')">Zum Paper-Trading</button><button class="btn" onclick="deb()">KIs diskutieren lassen</button><div id="db"></div>`;
  }catch(e){if(S.tab=='d')$('dd').outerHTML=`<div class="err">${e.message}</div>`}
 }
-let IMG='';
+let IMG='',LI=null;
 const esc=x=>String(x==null?'':x).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
 function vI(v){
  v.innerHTML=`<h1>Bildanalyse</h1><p class="sub">Lade einen TradingView- oder MetaTrader-Screenshot hoch.</p>
@@ -249,7 +249,7 @@ async function ana(){
   }
   txt=txt.replace(/<think>[\s\S]*?<\/think>/g,'');const m=txt.match(/\{[\s\S]*\}/);
   if(!m)throw Error('Die Antwort der KI war nicht lesbar. Bitte noch einmal versuchen.');
-  const a=JSON.parse(m[0]);
+  const a=JSON.parse(m[0]);LI=a;
   let sig=(['BUY','SELL','WAIT'].includes(a.signal)&&a.qualitaet!='schlecht')?a.signal:'WAIT',fb=false;
   if(sig=='WAIT'&&a.qualitaet!='schlecht'&&(P.th||1)==1&&(a.trend=='Aufwärts'||a.trend=='Abwärts')){sig=a.trend=='Aufwärts'?'BUY':'SELL';fb=true}
   r.innerHTML='<div class="sig '+sig+'"><b>'+sig+'</b><span>'+esc(a.grund)+'</span></div>'+(fb?'<p class="mu" style="text-align:center;margin:-4px 0 12px">Die KI war unsicher. Die Richtung folgt dem erkannten Trend, das Signal ist schwach.</p>':'')+'<div class="grid"><div class="card"><span class="mu">Trend</span><b>'+esc(a.trend)+'</b></div><div class="card"><span class="mu">Risiko</span><b>'+esc(a.risiko)+'</b></div><div class="card"><span class="mu">Unterstützung</span><b class="up">'+esc(a.unterstuetzung)+'</b></div><div class="card"><span class="mu">Widerstand</span><b class="dn">'+esc(a.widerstand)+'</b></div></div>'+(a.qualitaet=='schlecht'?'<div class="err" style="margin-top:12px">Das Bild ist zu unklar. Mache einen größeren, schärferen Screenshot.</div>':'')+'<p class="mu">Bildqualität: '+esc(a.qualitaet)+'</p><button class="btn" onclick="adeb()">KIs diskutieren lassen</button><div id="db"></div>';
