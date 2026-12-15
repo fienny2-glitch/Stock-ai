@@ -175,9 +175,21 @@ async function vC(v){
  try{const cs=await candles(S.sym,S.tf),a=analyse(cs);CD={cs,a};if(S.tab!='c')return;rd()}
  catch(e){if(S.tab=='c')$('oh').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
 }
+let LA=null;
+async function deb(){
+ const r=$('db');if(!LA||!SRV()){r.innerHTML='<div class="err">Server-Adresse fehlt (Tab „Mehr“).</div>';return}
+ r.innerHTML='<div class="card mu">Die KIs diskutieren … das dauert etwa 10 bis 30 Sekunden.</div>';
+ const a=LA;
+ try{
+  const res=await fetch(SRV()+'/debate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sym:S.sym,tf:S.tf,last:a.last,trend:a.trend,rsi:Math.round(a.R),macd:a.h>0?'positiv':'negativ',vola:+a.vola.toFixed(2),sup:a.sup,res:a.res,rule:a.nm,H:a.H,te:a.te,sig:a.sig})});
+  const d=await res.json();if(!res.ok)throw Error(d.error||('Fehler '+res.status));
+  const col={BUY:'up',SELL:'dn',WAIT:''},nm=m=>m.replace('openai/','').replace('qwen/','');
+  r.innerHTML='<div class="sig '+d.final+'" style="padding:16px;margin-top:12px"><b style="font-size:34px">'+d.final+'</b><span>Abstimmung: '+d.counts.BUY+' BUY · '+d.counts.SELL+' SELL · '+d.counts.WAIT+' WAIT</span></div>'+d.r2.map(x=>'<div class="card"><b>'+esc(x.role.split(' (')[0])+'</b> <span class="mu">('+esc(nm(x.model))+')</span><div>Runde 1: <b class="'+col[x.first]+'">'+x.first+'</b> → Runde 2: <b class="'+col[x.vote]+'">'+x.vote+'</b></div><div class="mu">'+esc(x.reason)+'</div></div>').join('')+'<p class="mu">Das sind offene KI-Modelle über Groq und keine Garantie. Mehrere KIs können sich auch gemeinsam irren.</p>';
+ }catch(e){r.innerHTML='<div class="err">'+esc(e.message)+'</div>'}
+}
 async function vD(v){
  v.innerHTML=`<h1>Day Trading</h1>${ctrl()}<div id="dd" class="card mu">Analysiere echte Kurse…</div>${disc}`;
- try{const cs=await candles(S.sym,S.tf),a=analyse(cs);if(S.tab!='d')return;
+ try{const cs=await candles(S.sym,S.tf),a=analyse(cs);LA=a;if(S.tab!='d')return;
   $('dd').outerHTML=`<div class="sig ${a.sig}"><b>${a.sig}</b><span>${a.txt}</span></div><p class="mu" style="text-align:center;margin:-4px 0 12px">Beste Regel für diesen Markt: ${a.nm}, Haltedauer ca. ${a.H} Kerzen. Training: ${a.tr} %${a.te!=null?' · Ungesehene Daten: '+a.te+' % ('+a.ten+' Tests)':''}. 50 % = Zufall.</p>
   <div class="grid">
    <div class="card"><span class="mu">Kurs</span><b>${f(a.last)}</b></div>
@@ -188,7 +200,7 @@ async function vD(v){
    <div class="card"><span class="mu">Volumen</span><b>${a.vr==null?'k. A.':a.vr>1.3?'hoch':a.vr<0.7?'niedrig':'normal'}</b></div>
    <div class="card"><span class="mu">Unterstützung</span><b class="up">${f(a.sup)}</b></div>
    <div class="card"><span class="mu">Widerstand</span><b class="dn">${f(a.res)}</b></div>
-  </div><button class="btn o" onclick="go('p')">Zum Paper-Trading</button>`;
+  </div><button class="btn o" onclick="go('p')">Zum Paper-Trading</button><button class="btn" onclick="deb()">KIs diskutieren lassen</button><div id="db"></div>`;
  }catch(e){if(S.tab=='d')$('dd').outerHTML=`<div class="err">${e.message}</div>`}
 }
 let IMG='';
